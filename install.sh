@@ -209,7 +209,7 @@ main(){
   trap 'exit 130' INT TERM
   render
   deps
-  fetch https://github.com/ishagua/xnode/releases/download/v1.0.0/xnode.tar.gz "$tmp/archive" c3001858d1807feb2a785edae2378d3f35fbd6ccb01b1a8a4d1e26af35108496
+  fetch https://raw.githubusercontent.com/ishagua/xnode/v1.0.0/releases/v1.0.0/xnode.tar.gz "$tmp/archive" c3001858d1807feb2a785edae2378d3f35fbd6ccb01b1a8a4d1e26af35108496
   tar -xOzf "$tmp/archive" xboard-node >"$tmp/xboard-node"
   nginx -t
   systemctl enable --now nginx

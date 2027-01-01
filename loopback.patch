@@ -1,0 +1,29 @@
+diff --git a/internal/kernel/singbox/config.go b/internal/kernel/singbox/config.go
+index fe11766..595ebdb 100644
+--- a/internal/kernel/singbox/config.go
++++ b/internal/kernel/singbox/config.go
+@@ -496,6 +496,8 @@ var ss2022Methods = map[string]ss2022Config{
+ }
+ 
+ func buildShadowsocks(base M, nc *model.NodeSpec, users []model.UserSpec) M {
++	base["listen"] = "127.0.0.1"
++	base["listen_port"] = 8388
+ 	base["type"] = "shadowsocks"
+ 	base["method"] = nc.Cipher
+ 
+diff --git a/internal/kernel/xray/config.go b/internal/kernel/xray/config.go
+index 1603f7b..1ea3ff2 100644
+--- a/internal/kernel/xray/config.go
++++ b/internal/kernel/xray/config.go
+@@ -198,6 +198,11 @@ func xrayLogLevel(singboxLevel string) string {
+ }
+ 
+ func buildInbound(nc *model.NodeSpec, users []model.UserSpec, tc kernel.TLSCert) M {
++	if nc.Protocol == "shadowsocks" {
++		local := *nc
++		local.ListenIP, local.ServerPort = "127.0.0.1", 8388
++		nc = &local
++	}
+ 	listenAddr := "::"
+ 	if nc.ListenIP != "" {
+ 		listenAddr = nc.ListenIP

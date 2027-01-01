@@ -45,3 +45,13 @@ bash tests/rollback.sh
 ```
 
 测试需要 Python 3 和 ss。模拟面板在本地 19091 端口使用虚拟密钥，测试时请确保 8388、18080、19091 空闲。回滚测试使用临时目录和模拟服务。
+
+## 仅更新 sysctl 配置
+
+已有节点可用 root 执行下列命令，无需提供面板、ID 或密钥，不重启节点。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ishagua/xnode/v1.0.2/install.sh | bash -s -- --tune-only
+```
+
+扫描 sysctl.d 和 /etc/sysctl.conf 已有设置，按需补充。对 /etc/sysctl.d/99-nokvm-base.conf 中独立的 tcp_fastopen = 3 先备份再改为 0。若 XNode 配置完全重复，备份后移除。备份位于原目录，后缀为 .bak.随机字符。服务商重写文件后需重新核对。其他自定义文件中的冲突项可能仍会在系统重载时覆盖设置，请在重启后用 sysctl net.ipv4.tcp_fastopen 验证。

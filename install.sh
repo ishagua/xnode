@@ -10,7 +10,7 @@ parse(){
   panel= token= node= kernel=xray
   while (( $# )); do
     case "$1" in
-      -h|--help) echo 'bash install.sh --panel https://example.org --token TOKEN [--node-id ID] [--kernel xray|singbox]'; exit;;
+      -h|--help) echo 'bash install.sh --tune-only 或 bash install.sh --panel https://example.org --token TOKEN [--node-id ID] [--kernel xray|singbox]'; exit;;
       --panel|--token|--node-id|--kernel)
         [[ $# -ge 2 && $2 != --* && -n $2 ]] || die "$1 缺少值"
         case "$1" in
@@ -53,6 +53,17 @@ clock_setup(){
 }
 tune(){
   local f=/etc/sysctl.d/99-zz-xnode.conf
+  local old=/etc/sysctl.d/99-custom.conf
+  [[ ! -L $f ]] || die "拒绝覆盖符号链接 $f"
+  if [[ -f $old && ! -L $old ]]; then
+    case $(sha256sum "$old" | cut -d' ' -f1) in
+      2a2205ba4c6bc4800dac849762bef5359d66c46572dd73a3092a48f3a1248b96|b0a615c27263c095a68283f8932f8de6f54c9e0546296c2e21ef1bc1cffb38d0)
+        mv "$old" "$old.xnode-$(date +%s).bak"
+        if [[ $(sysctl -n fs.file-max) == 51200 ]]; then sysctl -w fs.file-max=1048576; fi
+        warn '已备份旧版配置，部分旧参数将在重启后恢复系统默认值';;
+      *) warn '保留自定义 99-custom.conf，请检查是否与新参数冲突';;
+    esac
+  fi
   modprobe tcp_bbr 2>/dev/null || :
   modprobe sch_fq 2>/dev/null || :
   {
@@ -64,19 +75,62 @@ tune(){
       if [[ -d /sys/module/sch_fq ]] || modprobe sch_fq 2>/dev/null; then echo 'net.core.default_qdisc = fq'; fi
     fi
   } >"$tmp/sysctl"
-  install -m644 "$tmp/sysctl" "$f"
-  sysctl -p "$f"
-  [[ $(sysctl -n net.ipv4.tcp_fastopen) == 0 ]] || die 'TCP Fast Open 未关闭'
-  local old=/etc/sysctl.d/99-custom.conf
-  if [[ -f $old && ! -L $old ]]; then
-    case $(sha256sum "$old" | cut -d' ' -f1) in
-      2a2205ba4c6bc4800dac849762bef5359d66c46572dd73a3092a48f3a1248b96|b0a615c27263c095a68283f8932f8de6f54c9e0546296c2e21ef1bc1cffb38d0)
-        mv "$old" "$old.xnode-$(date +%s).bak"
-        if [[ $(sysctl -n fs.file-max) == 51200 ]]; then sysctl -w fs.file-max=1048576; fi
-        warn '已备份旧版配置，部分旧参数将在重启后恢复系统默认值';;
-      *) warn '保留自定义 99-custom.conf，请检查是否与新参数冲突';;
-    esac
+  local base=/etc/sysctl.d/99-nokvm-base.conf path name key eq value save stage
+  local -A seen=() existing=()
+  if [[ -f $f ]] && grep -Evq '^(net.ipv4.tcp_(fastopen = 0|syncookies = 1|mtu_probing = 1|congestion_control = bbr)|net.core.default_qdisc = fq)$' "$f"; then
+    die "$f 含自定义内容，请先检查"
   fi
+  if [[ -f $base && ! -L $base ]] && grep -Eq '^[[:space:]]*net\.ipv4\.tcp_fastopen[[:space:]]*=[[:space:]]*3[[:space:]]*$' "$base"; then
+    save=$(mktemp "$base.bak.XXXXXXXX")
+    cp -p "$base" "$save"
+    sed -Ei '/^[[:space:]]*net\.ipv4\.tcp_fastopen[[:space:]]*=[[:space:]]*3[[:space:]]*$/s/3([[:space:]]*)$/0\1/' "$base"
+    echo "已关闭 NoKVM Fast Open，备份 $save"
+  fi
+  for path in /etc/sysctl.d/*.conf /run/sysctl.d/*.conf /usr/local/lib/sysctl.d/*.conf /usr/lib/sysctl.d/*.conf /lib/sysctl.d/*.conf; do
+    [[ -e $path || -L $path ]] || continue
+    name=${path##*/}
+    [[ -z ${seen[$name]+x} ]] || continue
+    seen[$name]=1
+    [[ $path != "$f" && -f $path && ! $path -ef $f ]] || continue
+    printf '%s\n' "$path"
+  done >"$tmp/paths"
+  awk -F/ '{print $NF "/" $0}' "$tmp/paths" | LC_ALL=C sort | cut -d/ -f2- >"$tmp/ordered"
+  if [[ -f /etc/sysctl.conf ]]; then echo /etc/sysctl.conf >>"$tmp/ordered"; fi
+  while read -r key value; do existing[$key]=$value; done < <(
+    while IFS= read -r path; do
+      awk -F= '{
+        gsub(/[[:space:]]/,"",$1); sub(/^-/,"",$1); gsub("/",".",$1)
+        if ($1 ~ /^net\.(ipv4\.tcp_(fastopen|syncookies|mtu_probing|congestion_control)|core\.default_qdisc)$/) {
+          sub(/[;#].*/,"",$2); gsub(/[[:space:]]/,"",$2); print $1,$2
+        }
+      }' "$path"
+    done <"$tmp/ordered"
+  )
+  : >"$tmp/needed"
+  while read -r key eq value; do
+    if [[ ${existing[$key]:-} != "$value" ]]; then
+      echo "$key = $value" >>"$tmp/needed"
+    fi
+  done <"$tmp/sysctl"
+  while read -r key eq value; do
+    if [[ $(sysctl -n "$key") != "$value" ]]; then sysctl -w "$key=$value"; fi
+  done <"$tmp/sysctl"
+  if ! cmp -s "$tmp/needed" "$f"; then
+    if [[ -f $f ]]; then
+      save=$(mktemp "$f.bak.XXXXXXXX")
+      cp -p "$f" "$save"
+      echo "已备份 $save"
+    fi
+    if [[ -s $tmp/needed ]]; then
+      stage=$(mktemp "$f.tmp.XXXXXXXX")
+      install -m644 "$tmp/needed" "$stage"
+      mv "$stage" "$f"
+    elif [[ -f $f ]]; then
+      unlink "$f"
+    fi
+  fi
+  [[ $(sysctl -n net.ipv4.tcp_fastopen) == 0 ]] || die 'TCP Fast Open 未关闭'
+
 }
 swap_setup(){
   if awk '/MemTotal:/{m=$2}/SwapTotal:/{s=$2} END{exit !(m>0 && m<2097152 && s==0)}' /proc/meminfo &&
@@ -229,7 +283,8 @@ deploy(){
   echo "安装完成，节点 $node，内核 $kernel，入口 TCP 8080，备份 $backup"
 }
 main(){
-  parse "$@"
+  local only=0
+  if [[ $# == 1 && $1 == --tune-only ]]; then only=1; else parse "$@"; fi
   source /etc/os-release
   supported "$ID" "$VERSION_ID" || die '不支持此发行版'
   [[ $EUID == 0 && $(uname -m) == x86_64 && -d /run/systemd/system ]] || die '需要 root、AMD64 和 systemd'
@@ -239,6 +294,7 @@ main(){
   tmp=$(mktemp -d)
   trap cleanup EXIT
   trap 'exit 130' INT TERM
+  if ((only)); then tune; return; fi
   render
   deps
   fetch https://raw.githubusercontent.com/ishagua/xnode/v1.0.0/releases/v1.0.0/xnode.tar.gz "$tmp/archive" c3001858d1807feb2a785edae2378d3f35fbd6ccb01b1a8a4d1e26af35108496

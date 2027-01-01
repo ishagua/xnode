@@ -33,6 +33,9 @@ for k in xray singbox; do
   sleep 2
   cat "$tmp/$k.log"
   kill -0 "$pid"
+  expected_pid=$pid
+  systemctl(){ echo "$expected_pid"; }
+  backend_ready
   ss -Hlntp 'sport = :8388' | grep -F '127.0.0.1:8388' | grep -F "pid=$pid,"
   [[ -z $(ss -Hlnt 'sport = :18080') ]]
   kill "$pid"
@@ -40,4 +43,5 @@ for k in xray singbox; do
   pid=
 done
 grep -q 'token=fake' "$tmp/requests"
+if grep -q "node_type=" "$tmp/requests"; then exit 1; fi
 echo OK

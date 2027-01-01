@@ -15,11 +15,13 @@ mkdir -p "$tmp/pkg/usr/bin"
 touch "$tmp/pkg/usr/bin/obfs-server" "$tmp/xboard-node"
 systemctl(){
   case "$1" in
+    show) echo 12;;
     start) [[ $2 != xboard-node || $FAIL == no ]];;
     is-active) [[ $2 != --quiet || $3 == obfs-server ]];;
     *) return 0;;
   esac
 }
+journalctl(){ echo "status 400 Server does not exist token=secret"; }
 ss(){ if [[ $2 == "sport = :8080" ]]; then echo 0.0.0.0:8080; elif [[ $2 != *8080* ]]; then echo 'LISTEN 0 1 127.0.0.1:8388 0.0.0.0:* users:(("xboard-node",pid=12,fd=1))'; fi; }
 curl(){ :; }
 deploy

@@ -97,7 +97,6 @@ render(){
 panel:
   url: "$panel"
   node_id: $node
-  node_type: shadowsocks
   token_env: XNODE_TOKEN
 kernel:
   type: $kernel
@@ -160,6 +159,34 @@ cleanup(){
   rm -rf -- "$tmp"
   exit "$rc"
 }
+backend_ready(){
+  local pid
+  pid=$(systemctl show -p MainPID --value xboard-node.service) || return 1
+  [[ $pid =~ ^[1-9][0-9]*$ ]] || return 1
+  ss -H4lntp 'sport = :8388' | awk -v pid="$pid" '
+    $4=="127.0.0.1:8388" && index($0,"pid=" pid ","){ok=1}
+    END{exit !ok}'
+}
+diagnose(){
+  local logs reason
+  logs=$(journalctl -u xboard-node.service --since "@$started" -n 80 -o cat --no-pager 2>/dev/null || :)
+  case "${logs,,}" in
+    *'server does not exist'*) reason="面板找不到节点 $node，请核对面板所属的 SS 节点 ID 或编号";;
+    *203/exec*) reason='systemd 无法执行节点程序，请检查执行权限和 noexec 挂载';;
+    *'invalid config'*|*'failed to load config'*) reason='节点配置加载失败';;
+    *'address already in use'*) reason='端口已被占用';;
+    *'no such host'*|*'temporary failure in name resolution'*) reason='面板域名解析失败';;
+    *x509*|*'tls handshake'*) reason='TLS 连接异常，请检查面板证书及系统时间';;
+    *'401 '*|*'403 '*|*unauthorized*|*forbidden*) reason='面板拒绝访问，请核对授权和访问策略';;
+    *'404 '*) reason='面板接口或节点未找到';;
+    *timeout*|*'connection refused'*) reason='连接超时或被拒绝';;
+    *'initial snapshot ready'*) reason='已收到面板配置，请检查内核启动及实际监听地址';;
+    *) reason='无法确定原因，请查看本次服务日志';;
+  esac
+  warn "$reason"
+  systemctl show xboard-node.service -p ActiveState -p SubState -p ExecMainStatus -p NRestarts >&2 || :
+  warn "本机查看日志（分享前请隐藏凭据）：journalctl -u xboard-node.service --since @$started -n 80 --no-pager -o cat"
+}
 deploy(){
   local dir=/etc/xboard-node unit=/etc/systemd/system path svc
   install -d -m700 "$dir"
@@ -182,12 +209,17 @@ deploy(){
   install -m600 "$tmp"/{config.yml,credentials.env} "$dir/"
   install -m644 "$tmp"/*.service "$unit/"
   systemctl daemon-reload
-  systemctl start xboard-node obfs-server
-  for ((i=0;i<45;i++)); do
-    if ss -Hlntp 'sport = :8388' | grep -E '127\.0\.0\.1:8388 .*"xboard-node"' >/dev/null; then break; fi
+  local started i
+  started=$(date +%s)
+  systemctl start xboard-node obfs-server || { diagnose; die '服务启动失败'; }
+  for ((i=0;i<60;i++)); do
+    if backend_ready; then break; fi
     sleep 1
   done
-  ((i<45)) || die '未检测到本地后端，请核对面板、密钥及 SS 节点 ID'
+  if ((i==60)); then
+    diagnose
+    die '60 秒内未确认节点进程监听 127.0.0.1:8388'
+  fi
   [[ $(ss -Hlnt 'sport = :8388' | wc -l) == 1 ]] || die '8388 存在额外监听'
   systemctl is-active --quiet obfs-server
   ss -Hlntp 'sport = :8080' | grep -F '0.0.0.0:8080' >/dev/null || die '8080 监听异常'

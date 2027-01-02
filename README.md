@@ -1,8 +1,8 @@
 # XNode
 
-[最新版 v1.0.2](https://github.com/ishagua/xnode/releases/tag/v1.0.2) · [安装脚本](https://github.com/ishagua/xnode/blob/v1.0.2/install.sh) · [节点程序、校验值和源码](releases/v1.0.0/)
+[最新版 v1.0.3](https://github.com/ishagua/xnode/releases/tag/v1.0.3) · [安装脚本](https://github.com/ishagua/xnode/blob/v1.0.3/install.sh) · [节点程序、校验值和源码](releases/v1.0.0/)
 
-在一台 VPS 上部署一个 XBoard **Shadowsocks（SS）** 节点。默认使用 Xray，可选 Sing-box。v1.0.2 更新了安装脚本，继续使用 v1.0.0 的节点程序。
+在一台 VPS 上部署一个 XBoard **Shadowsocks（SS）** 节点。默认使用 Xray，可选 Sing-box。v1.0.3 更新了安装脚本，继续使用 v1.0.0 的节点程序。
 
 | 使用场景 | 操作 |
 |---|---|
@@ -19,14 +19,14 @@
 3. 将下方示例域名和密钥替换为自己的值，在 root 终端执行。脚本只会询问节点 ID。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ishagua/xnode/v1.0.2/install.sh | bash -s -- --panel https://panel.example.org --token 'YOUR_TOKEN'
+curl -fsSL https://raw.githubusercontent.com/ishagua/xnode/v1.0.3/install.sh | bash -s -- --panel https://panel.example.org --token 'YOUR_TOKEN'
 ```
 
 **完整安装会替换已有单节点配置并重启服务。** 请勿在多实例主机上运行。明文密钥可能保留在命令历史中。也可以先用 Bash 隐藏读取密钥，参数仍可能在进程列表中短暂可见。
 
 ```bash
 read -rsp '通信密钥：' TOKEN && echo
-curl -fsSL https://raw.githubusercontent.com/ishagua/xnode/v1.0.2/install.sh | bash -s -- --panel https://panel.example.org --token "$TOKEN" --kernel singbox --node-id 3
+curl -fsSL https://raw.githubusercontent.com/ishagua/xnode/v1.0.3/install.sh | bash -s -- --panel https://panel.example.org --token "$TOKEN" --kernel singbox --node-id 3
 unset TOKEN
 ```
 
@@ -43,7 +43,7 @@ unset TOKEN
 已安装 v1.0.0 或 v1.0.1 的节点可直接执行。无需面板、密钥或节点 ID，不替换程序，不重启节点。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ishagua/xnode/v1.0.2/install.sh | bash -s -- --tune-only
+curl -fsSL https://raw.githubusercontent.com/ishagua/xnode/v1.0.3/install.sh | bash -s -- --tune-only
 ```
 
 - 脚本检查已有 sysctl 配置，关闭 TCP Fast Open，启用 SYN Cookies 和 MTU 探测，在内核支持时启用 BBR 和 fq。
@@ -84,7 +84,7 @@ journalctl -u xboard-node -u obfs-server -n 60 --no-pager -o cat
 
 配置和凭据保存在 `/etc/xboard-node/`，文件权限为 0600。服务部署失败时脚本尝试恢复节点文件和运行状态。软件包、时区、内核参数、Swap 和 Nginx 的变动会保留。备份目录 `/var/backups/xnode.*` 含凭据，分享日志前请隐藏密钥和请求 URL。
 
-完整安装设置香港时区和时间同步。内存不足 2 GiB、无 Swap、根分区为 ext 系或 XFS 且可用空间超过 2 GiB 时，尝试创建 1 GiB Swap。安装器校验并提取 Debian simple-obfs 0.0.5-6 的服务端程序，该文件不会随 apt 自动更新。官方节点升级可能覆盖定制程序。
+完整安装设置香港时区和时间同步。内存不足 2 GiB、无 Swap、根分区为 ext 系或 XFS 且可用空间超过 2 GiB 时，尝试创建 1 GiB Swap。创建、启用或写入开机配置失败时会提示并继续安装。安装器校验并提取 Debian simple-obfs 0.0.5-6 的服务端程序，该文件不会随 apt 自动更新。官方节点升级可能覆盖定制程序。
 
 ## 对应源码和构建
 

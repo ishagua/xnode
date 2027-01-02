@@ -137,13 +137,27 @@ swap_setup(){
      [[ ! -e /swapfile && ! -L /swapfile && $(df -Pm / | awk 'END{print $4}') -gt 2048 ]] &&
      [[ $(stat -f -c %T /) =~ ^(ext2/ext3|xfs)$ ]] &&
      ! awk '$1 !~ /^#/ && $3=="swap"{s=1} END{exit !s}' /etc/fstab; then
-    (umask 077; dd if=/dev/zero of=/swapfile bs=1M count=1024 oflag=excl status=none)
-    if mkswap /swapfile && swapon /swapfile; then
-      echo '/swapfile none swap sw 0 0' >>/etc/fstab
-    else
-      unlink /swapfile
-      warn '无法启用 Swap'
+    local stage
+    if ! stage=$(mktemp -d /.xnode-swap.XXXXXXXX); then
+      warn '无法创建 Swap 临时目录，继续安装'
+      return 0
     fi
+    # Prepare on the same filesystem and publish without replacing an existing path.
+    if (umask 077; dd if=/dev/zero of="$stage/file" bs=1M count=1024 conv=excl status=none) &&
+       mkswap "$stage/file" && ln -T "$stage/file" /swapfile; then
+      unlink "$stage/file" || warn '无法清理 Swap 临时链接'
+      if swapon /swapfile; then
+        echo '/swapfile none swap sw 0 0' >>/etc/fstab ||
+          warn 'Swap 已启用，但无法写入 /etc/fstab，重启后可能失效'
+      else
+        unlink /swapfile || warn '无法清理 /swapfile'
+        warn '无法启用 Swap，继续安装'
+      fi
+    else
+      rm -f -- "$stage/file" || warn '无法清理 Swap 临时文件'
+      warn '无法创建 Swap，继续安装'
+    fi
+    rmdir "$stage" || warn "无法清理 $stage"
   fi
 }
 render(){
